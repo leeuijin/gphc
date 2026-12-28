@@ -13,41 +13,41 @@ Greenplum GPCC에서 가장 아쉬운 부분이 있어 다음과 같은 기능�
 
 해당 프로그램은 원격지의 linux 서버 또는 Master 노드에서 실행 가능합니다.
 
-실행하는 방법
-
-tar -xvf gphc.tar 
-cd gphc
+# 실행방법 
+tar -xvf gphc.tar \
+cd gphc \
 ./conf/gphc.conf 수정 
 
-$gphc % ./gphc.sh --help
-사용법: ./gphc.sh [옵션]
-  --config <파일>      설정 파일 (기본: conf/gphc.conf)
-  --profile <p>        daily | weekly | monthly (기본 daily)
-  --only <이름>        실행할 항목/카테고리 (예: cluster, storage.disk_free). 여러 번/콤마 지정 가능
-  --exclude <이름>     제외할 항목/카테고리
-  --list               점검 항목 목록
-  --no-store           DB 적재 안 함 (파일만 저장)
-  --load-pending       미적재 결과 파일만 DB 에 적재
-  --gpcc-discover      GPCC 이력 DB 스키마 진단 출력
-  --history            점검 이력 화면(OUTPUT_DIR/index.html) 재생성
-  -v, --verbose        상세 로그
-  -h, --help           도움말
+# 실행옵션
+$gphc % ./gphc.sh --help \
+사용법: ./gphc.sh [옵션] \
+  --config <파일>      설정 파일 (기본: conf/gphc.conf) \
+  --profile <p>       daily | weekly | monthly (기본 daily) \
+  --only <이름>        실행할 항목/카테고리 (예: cluster, storage.disk_free). 여러 번/콤마 지정 가능 \
+  --exclude <이름>     제외할 항목/카테고리 \
+  --list               점검 항목 목록 \
+  --no-store           DB 적재 안 함 (파일만 저장) \
+  --load-pending       미적재 결과 파일만 DB 에 적재 \
+  --gpcc-discover      GPCC 이력 DB 스키마 진단 출력 \
+  --history            점검 이력 화면(OUTPUT_DIR/index.html) 재생성 \
+  -v, --verbose        상세 로그 \
+  -h, --help           도움말 \
 
-실행 예)
-./gphc.sh --profile daily (기본 daily)
-./gphc.sh --profile weekly (기본 daily)
-./gphc.sh --profile monthly (기본 daily)
+실행 예) \
+./gphc.sh --profile daily (기본 daily) \
+./gphc.sh --profile weekly (기본 daily) \
+./gphc.sh --profile monthly (기본 daily) \
+ 
+결과 확인 \
 
-결과 확인
+$gphc % ./gphc.sh --profile daily \
+2026-12-28 16:18:39 INFO GPDB 6.32.1 / profile=daily 점검 시작 \
+종합 CRIT | CRIT 1 / ERROR 0 / WARN 3 / OK 15 / SKIP 0 \
+리포트: /gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.html \
+        /gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.txt \
+이력:   /gphc/./output/index.html \
 
-$gphc % ./gphc.sh --profile daily
-2026-12-28 16:18:39 INFO GPDB 6.32.1 / profile=daily 점검 시작
-종합 CRIT | CRIT 1 / ERROR 0 / WARN 3 / OK 15 / SKIP 0
-리포트: /gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.html
-        /gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.txt
-이력:   /gphc/./output/index.html
-
-/gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.html 을 그대로 카피하여 브라우져에 붙여넣기
+/gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.html 을 그대로 카피하여 브라우져에 붙여넣기 \
 
 
 <img width="1717" height="1406" alt="01_스크린샷_점검결과" src="https://github.com/user-attachments/assets/edcdf0a2-7c8d-4035-8c15-94af5650bbae" />
