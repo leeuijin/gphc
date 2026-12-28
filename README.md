@@ -2,6 +2,15 @@
 
 외부 패키지 없이 `bash` + `psql` 만으로 동작합니다. (Python 의존성 없음)
 
+# 작성한 이유 : Greenplum GPCC만으로 아쉬운 부분이 있어 다음과 같은 기능을 포함한 gphc 프로그램을 작성
+
+1. 특정 테아블용량 예측부분이나 과거 대비 세션수, 쿼리건수, 데이터베이스 크기, 디스크 여유, 쿼리 최장 실행 시간 , 평균 처리 시간, 액티브 세션 등 과거 점검 데이터와 비교해 보고 싶었습니다.
+2. 데이터베이스 별로 과거 크기와 현재 크기의 차이를 확인하고 30일 후, 90후 용량 예측을 확인합니다.
+3. 트랜젝션 락이 많이 발생되는 특정 테이블의 리스트를 작성합니다.
+4. 실행시간 기준으로 톱10 쿼리를 리스트를 작성합니다.
+5. 엑세스 건수/누적 실행 시간 기준으로 톱10 엑세스 쿼리 리스트를 작성합니다.
+6. pg_log 파일도 분석을 진행하여 어떤 문제인지 해당 로그를 취합하여 근거 형태로 보여줍니다.
+
 ## 준비
 
 ```bash
@@ -92,6 +101,13 @@ DB 적재(`STORE_ENABLED=true`)는 파일 저장 이후 **미적재 실행 전�
 
 ## 테스트
 
-```bash
-./tests/run_tests.sh      # 가짜 psql 기반. 러너/설정/리포트/적재 로직 검증 (점검 SQL 의 실제 실행은 검증하지 않음)
 ```
+$ gphc % ./gphc.sh --profile daily
+2026-12-28 16:18:39 INFO GPDB 6.32.1 / profile=daily 점검 시작
+종합 CRIT | CRIT 1 / ERROR 0 / WARN 3 / OK 15 / SKIP 0
+리포트: /gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.html
+        /gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.txt
+이력:   /gphc/./output/index.html
+```
+/gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.html 을 그대로 카피하여 브라우져에 붙여넣기
+
