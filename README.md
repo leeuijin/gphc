@@ -109,5 +109,13 @@ $ gphc % ./gphc.sh --profile daily
         /gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.txt
 이력:   /gphc/./output/index.html
 ```
+## 결과 확인
 /gphc/./output/2026-12-28/healthcheck_daily_161839_25648/report.html 을 그대로 카피하여 브라우져에 붙여넣기
 
+<img width="1721" height="826" alt="07_스크린샷_Top10_엑세스빈도_실행시간순_테이블" src="https://github.com/user-attachments/assets/71460f4e-c9c5-4c77-b951-ebef58d8e4b8" />
+<img width="1714" height="956" alt="06_스크린샷_Top10_쿼리_실행시간기준" src="https://github.com/user-attachments/assets/bc5ad284-27ee-42de-8db2-11810d30dc91" />
+<img width="1719" height="811" alt="05_스크린샷_Top10_락유발쿼리" src="https://github.com/user-attachments/assets/558de810-d471-4ee1-8cdf-4a6dd46d96b0" />
+<img width="1719" height="857" alt="04_스크린샷_용량예측" src="https://github.com/user-attachments/assets/848488c0-7ee1-48a3-b594-3168798a918d" />
+<img width="1720" height="977" alt="03_스크린샷_이전점검대비비교" src="https://github.com/user-attachments/assets/12b074e8-e647-4e77-9dcf-7f1b235569f6" />
+<img width="1721" height="854" alt="02_스크린샷_조치권고" src="https://github.com/user-attachments/assets/58244313-d542-4988-80e5-e2f02379a008" />
+<img width="1717" height="1406" alt="01_스크린샷_점검결과" src="https://github.com/user-attachments/assets/40329142-61f2-4e4b-9416-3a854a3c6c95" />
