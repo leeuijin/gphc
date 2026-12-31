@@ -1,39 +1,19 @@
 # gphc - Greenplum 정기점검 (Bash + psql)
 
+# 보완된 내용 (2026.12.30 )
+
+- 결과 sorting 가능
+- 요약/상세 pdf 출력 가능
+- 세그먼트 다운 이력 정보 취합
+- 시스템 OOM 발생 히스토리 취합
+- 트랜잭션(XID) Age 체크
+- 시스템 카탈로그 무결성 체크
+- Orphaned Files 체크
+
 외부 패키지 없이 `bash` + `psql` 만으로 동작합니다. (Python 의존성 없음)
 
-## 준비
-
-```bash
-source /usr/local/greenplum-db/greenplum_path.sh     # psql 을 PATH 에 올림 (또는 conf 의 PSQL_BIN 에 전체 경로)
-vi conf/gphc.conf                                    # DB_HOST / DB_USER / DB_PASSWORD_ENV 등
-export GP_PASSWORD='...'                             # 또는 ~/.pgpass (DB_PASSWORD_ENV 를 비움)
-./gphc.sh --gpcc-discover                            # GPCC 이력 스키마 진단 (GPCC 사용 시)
-./gphc.sh --profile daily
-```
-
-## 사용법
-
-| 명령 | 설명 |
-|---|---|
-| `./gphc.sh --profile daily\|weekly\|monthly` | 점검 실행. weekly 는 daily 항목 포함, monthly 는 전체 |
-| `--only cluster` / `--only storage.disk_free` | 카테고리 또는 항목만 실행 (여러 번 지정 가능) |
-| `--exclude <이름>` | 제외. 상시 제외는 conf 의 `DISABLED_CHECKS` |
-| `--list` | 점검 항목, 프로파일, 필요 객체 목록 |
-| `--no-store` | DB 적재 없이 파일만 저장 |
-| `--load-pending` | 점검 없이 미적재 결과만 DB 적재 |
-| `--gpcc-discover` | GPCC DB 의 실제 테이블/컬럼/status 분포 진단 |
-
-종료 코드: `0`=OK, `1`=WARN, `2`=CRIT 또는 ERROR, `3`=실행 불가(설정/접속/버전 오류)
-
-분석 기간(GPCC 점검, config_history): daily=1일, weekly=7일, monthly=30일.
-
-## 결과
-
-`OUTPUT_DIR/YYYY-MM-DD/healthcheck_<profile>_<HHMMSS>_<id>/` 에 `report.html`, `report.txt`,
-`results.dat`, `run.meta` 가 저장됩니다. `run.meta` 가 있으면 완성된 실행입니다.
-
-DB 적재(`STORE_ENABLED=true`)는 파일 저장 이후 **미적재 실행 전체를 한 트랜잭션씩 `COPY`** 로 적재하고,
+# 작성한 이유 : Greenplum GPCC만으로 아쉬운 부분이 있어 다음과 같은 기능을 포함한 gphc 프로그램을 작성
+@@ -46,59 +56,6 @@ DB 적재(`STORE_ENABLED=true`)는 파일 저장 이후 **미적재 실행 전
 성공한 뒤에만 `.loaded` 를 남깁니다. 실패하면 다음 실행 때 자동 재적재합니다.
 저장소 DDL 은 DBA 가 직접 실행합니다: `psql -d gpadmin -f sql/init_store.sql`
 
@@ -74,3 +54,22 @@ DB 적재(`STORE_ENABLED=true`)는 파일 저장 이후 **미적재 실행 전�
 -- profile / gp / db / default / gpcc_needs : 점검(checks)과 동일
 ```
 
+## 비교 / 예측 / 조치 권고 탭
+
+점검을 실행할 때마다 숫자 지표를 `metrics.dat` 로 저장하고(`metrics/*.sql`), 이전 실행 폴더들을 이력으로 읽어 3개 탭을 만듭니다. (DB 저장소 불필요)
+
+| 탭 | 내용 |
+|---|---|
+| 이전 점검 대비 비교 | 같은 프로파일의 직전 실행과 비교: DB 크기, 디스크 여유, 세션 수, 쿼리 건수/평균/p95/최대 시간, 점검 상태 악화·개선 |
+| 용량 예측 | 최근 30일 이력의 선형 추세로 30/90일 후 값, 디스크 여유가 warn/crit 임계치에 도달할 날짜 |
+| 조치 권고 | 점검 결과의 조치 문구 + 진단 SQL(`advice/*.sql`: bloat→VACUUM FULL, 통계 누락→ANALYZE) + 예측/비교 이상을 우선순위(긴급/권고/참고)로 종합 |
+
+- 이력이 쌓여야 의미가 있습니다: 예측은 최소 3회/1일 이상, 비교는 같은 프로파일의 이전 실행이 필요합니다.
+- 지표 추가: `metrics/*.sql` 에 `metric label mkey value unit` 5컬럼을 반환하는 SELECT 를 추가 (예측 대상은 `lib/analyze.sh` 의 `gen_forecast`).
+- 권고 규칙 추가: `advice/*.sql` 에 `priority(1~3) target action reason command` 5컬럼 SELECT.
+- 끄기: `METRICS_ENABLED=false`, 또는 `--exclude report.forecast` 등. 임계치는 `conf/gphc.conf` 의 `TH_forecast_*`, `TH_compare_*`.
+- 권고의 명령(VACUUM FULL 등)은 참고용이며 프로그램은 실행하지 않습니다.
+
+## 테스트
+
+```
