@@ -38,22 +38,6 @@
 - 비밀번호 마스킹: `{{PWD_RE}}`, `{{PWD_REPL}}` (예: `regexp_replace(query, {{PWD_RE}}, {{PWD_REPL}}, 'gi')`)
 - 프로그램은 조회만 합니다. VACUUM/kill 등은 권고 문구로만 출력합니다.
 
-## 리포트 탭 추가 (sections/)
-
-표 형태의 분석 결과는 `sections/*.sql` 로 만들고, HTML 리포트의 탭 1개가 됩니다. (점검 판정에는 포함되지 않음)
-현재 제공: **Top 10 쿼리 (실행시간 기준)** — `report.top_queries`, 분석 기간은 프로파일을 따름(daily=1일, weekly=7일, monthly=30일).
-개수는 `TH_gpcc_top_queries_n` 으로 변경, `--exclude report.top_queries` 또는 `DISABLED_CHECKS` 로 제외.
-
-```sql
--- name: report.<key>                     (필수) report. 로 시작, key 는 소문자/숫자/_
--- title: 탭 제목                          (필수)
--- columns: col_a col_b col_c             (필수) SELECT 결과 컬럼 별칭 (순서/개수 일치)
--- headers: 가|나|다                       (필수) 표시용 헤더, | 구분, columns 와 개수 일치
--- wide: col_c                            긴 텍스트 컬럼 (줄바꿈/작은 글씨)
--- resolve_oid: dbname:tbl                 tbl 컬럼의 테이블 OID 를 schema.table 로 치환 (행의 DB 에 접속해 pg_class 조회)
--- profile / gp / db / default / gpcc_needs : 점검(checks)과 동일
-```
-
 ## 비교 / 예측 / 조치 권고 탭
 
 점검을 실행할 때마다 숫자 지표를 `metrics.dat` 로 저장하고(`metrics/*.sql`), 이전 실행 폴더들을 이력으로 읽어 3개 탭을 만듭니다. (DB 저장소 불필요)
@@ -72,4 +56,17 @@
 
 ## 테스트
 
-```
+ul018219@FTJVDJWVMJ gphc % ./gphc.sh
+2026-12-31 09:39:33 INFO GPDB 6.32.1 / profile=daily 점검 시작
+종합 WARN | CRIT 0 / ERROR 0 / WARN 6 / OK 13 / SKIP 0
+리포트: /Users/ul018219/workspace/gphc/./output/2026-12-31/healthcheck_daily_093933_18008/report.html
+        /Users/ul018219/workspace/gphc/./output/2026-12-31/healthcheck_daily_093933_18008/report.txt
+이력:   /Users/ul018219/workspace/gphc/./output/index.html
+
+## 리포트 확인
+
+<img width="1712" height="1298" alt="스크린샷 2026-12-31 오후 2 30 29" src="https://github.com/user-attachments/assets/9f526ee4-7583-4e99-9a65-9341b3d5df9a" />
+<img width="1711" height="902" alt="스크린샷 2026-12-31 오후 2 30 50" src="https://github.com/user-attachments/assets/de420966-053f-4d3f-8099-60ad2cf5eabf" />
+<img width="1717" height="951" alt="스크린샷 2026-12-31 오후 2 31 15" src="https://github.com/user-attachments/assets/9f514734-ab9b-4a91-8bbb-7c84e3d91a86" />
+<img width="1709" height="998" alt="스크린샷 2026-12-31 오후 2 31 44" src="https://github.com/user-attachments/assets/1785ba2e-4756-4cbf-a4cc-e170bc5ebc73" />
+
