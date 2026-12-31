@@ -18,6 +18,8 @@ WITH w AS (
   WHERE {{EVENT}} >= now() - :lookback_days * interval '1 day'
     AND {{DUR}} IS NOT NULL
     AND {{NOSELF}}
+    AND coalesce({{USER}}::text, '') <> 'gpmon'
+    AND lower(coalesce({{DB}}::text, '')) <> 'unknown'
 ), top AS (
   SELECT w.*, row_number() OVER (ORDER BY dur DESC) AS rk
   FROM w

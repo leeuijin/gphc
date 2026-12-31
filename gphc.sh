@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-export $DB_PASSWORD_ENV='changeme'
+export DB_PASSWORD_ENV='changeme'
 
 # Greenplum 정기점검 (Bash + psql)
 #

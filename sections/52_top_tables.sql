@@ -17,6 +17,8 @@ WITH x AS (
   WHERE {{EVENT}} >= now() - :lookback_days * interval '1 day'
     AND {{ACCTBL}} IS NOT NULL
     AND {{NOSELF}}
+    AND coalesce({{USER}}::text, '') <> 'gpmon'
+    AND lower(coalesce({{DB}}::text, '')) <> 'unknown'
 ), g AS (
   SELECT dbn, tbl, count(*) AS qcnt, sum(dur) AS tot, avg(dur) AS av, max(dur) AS mx,
          sum(lk) AS lks,

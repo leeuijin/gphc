@@ -192,7 +192,7 @@ run_all() {
 }
 
 # 섹션(리포트 탭) 용 래퍼: -- columns 헤더의 컬럼 목록으로 N개 text 컬럼을 만들고 개행/구분자를 제거
-build_section_sql_file() {  # <name> <columns> <body> <outfile>
+build_section_sql_file() {  # <name> <columns> <body> <outfile> [setup SQL: SELECT 앞에 실행할 구문]
   local c sel="" cols=""
   for c in $2; do
     sel+="${sel:+,
@@ -201,12 +201,54 @@ build_section_sql_file() {  # <name> <columns> <body> <outfile>
   done
   {
     echo "-- gphc:check=$1"
+    [ -z "${5-}" ] || printf '%s\n' "$5"
     echo "SELECT /*gphc*/"
     echo "  $sel"
     echo "FROM ("
     printf '%s\n' "$3"
     echo ") t($cols)"
   } > "$4"
+}
+
+# 섹션 헤더의 "-- os_table: <테이블명> | <범위> | <쉘 명령>" 들을 임시 외부 웹 테이블 생성 SQL 로 변환한다.
+#   범위: ALL(모든 primary 세그먼트 인스턴스마다) | HOST(세그먼트 호스트마다 1회), 뒤에 +MASTER 를 붙이면
+#         같은 명령을 마스터에서도 실행하는 <테이블명>_m 을 함께 만든다.
+#   명령은 읽기 전용 조회 명령만 사용한다. 세그먼트에서는 GP_SEGMENT_ID, GP_SEG_DATADIR 등 환경변수가 설정된다.
+#   명령의 각 출력 줄이 line 컬럼 1개 행이 된다. 명령이 실패해도 테이블 조회가 실패하지 않도록 exit 0 으로 끝낸다.
+os_setup_sql() {  # <섹션 파일>
+  local line rest name scope cmd esc where wheres
+  while IFS= read -r line; do
+    rest=${line#-- os_table:}
+    name=${rest%%|*};  rest=${rest#*|}
+    scope=${rest%%|*}; cmd=${rest#*|}
+    name=${name//[[:space:]]/}; scope=${scope//[[:space:]]/}
+    cmd=${cmd#"${cmd%%[![:space:]]*}"}
+    if [[ $cmd == *"{{STANDBY_HOST}}"* ]]; then
+      # standby master 호스트명을 카탈로그에서 읽어 치환 (없으면 빈 문자열). 호스트명 형식을 검증해 명령 주입을 막는다
+      if [ -z "${STANDBY_HOST+x}" ]; then
+        STANDBY_HOST=$(pq -c "SELECT hostname FROM gp_segment_configuration WHERE content = -1 AND role = 'm' LIMIT 1" 2>/dev/null | head -1)
+        [[ -z $STANDBY_HOST || $STANDBY_HOST =~ ^[A-Za-z0-9_.-]+$ ]] || STANDBY_HOST=""
+      fi
+      cmd=${cmd//"{{STANDBY_HOST}}"/"\"$STANDBY_HOST\""}
+    fi
+    [[ $name =~ ^gphc_[a-z0-9_]+$ ]] || { log_warn "os_table 이름 형식 오류: $name"; return 1; }
+    esc=${cmd//\\/\\\\}; esc=${esc//\'/\'\'}
+    IFS=+ read -ra wheres <<< "$scope"
+    for where in "${wheres[@]}"; do
+      case $where in
+        ALL)    printf "CREATE EXTERNAL WEB TEMP TABLE %s (line text) EXECUTE E'%s; exit 0' ON ALL FORMAT 'TEXT' (DELIMITER E'\\\\x01');\n" "$name" "$esc" ;;
+        HOST)   printf "CREATE EXTERNAL WEB TEMP TABLE %s (line text) EXECUTE E'%s; exit 0' ON HOST FORMAT 'TEXT' (DELIMITER E'\\\\x01');\n" "$name" "$esc" ;;
+        MASTER) printf "CREATE EXTERNAL WEB TEMP TABLE %s_m (line text) EXECUTE E'%s; exit 0' ON MASTER FORMAT 'TEXT' (DELIMITER E'\\\\x01');\n" "$name" "$esc" ;;
+        *) log_warn "os_table 범위 오류: $where"; return 1 ;;
+      esac
+    done
+  done < <(sed -n 's/^\(-- os_table:.*\)$/\1/p' "$1")
+}
+
+# OS 점검용 psql: 임시 외부 웹 테이블을 만들어야 하므로 이 연결에서만 읽기 전용을 해제한다 (실행 SQL 은 저장소의 섹션 파일뿐)
+pq_os() {
+  PGOPTIONS="-c statement_timeout=$((DB_STATEMENT_TIMEOUT_SEC * 1000))" \
+    "$PSQL_BIN" -X -q -At -F "$US" -v ON_ERROR_STOP=1 "$@"
 }
 
 # 섹션 결과 기록. section_<key>.meta / section_<key>.dat
@@ -277,14 +319,14 @@ resolve_section_oids() {  # <결과 파일> <columns> <db컬럼>:<oid컬럼>
 
 run_sections() {
   local f name key title profile gps db needs columns headers wide defaults
-  local state msg body sqlfile out errf rc var reason n rows c resolve
+  local state msg body sqlfile out errf rc var reason n rows c resolve each_db setup db dbs fail okdb errf_msg gtable
 
   for f in "$ROOT"/sections/*.sql; do
     [ -f "$f" ] || continue
     name=$(hdr "$f" name); title=$(hdr "$f" title); profile=$(hdr "$f" profile)
     gps=$(hdr "$f" gp); db=$(hdr "$f" db); needs=$(hdr "$f" gpcc_needs)
     columns=$(hdr "$f" columns); headers=$(hdr "$f" headers); wide=$(hdr "$f" wide)
-    defaults=$(hdr "$f" default); resolve=$(hdr "$f" resolve_oid)
+    defaults=$(hdr "$f" default); resolve=$(hdr "$f" resolve_oid); each_db=$(hdr "$f" each_db); gtable=$(hdr "$f" gpcc_table)
     [ -n "$profile" ] || profile=daily
     [ -n "$gps" ] || gps="6,7"
     [ -n "$name" ] || { log_warn "헤더에 name 이 없는 섹션 파일: $f"; continue; }
@@ -297,11 +339,18 @@ run_sections() {
     if [ -n "$EXCLUDE" ] && name_matches "$name" "$EXCLUDE"; then continue; fi
     if [ -n "$DISABLED_CHECKS" ] && name_matches "$name" "$DISABLED_CHECKS"; then continue; fi
 
-    state=OK; msg=""; rows=0
+    state=OK; msg=""; rows=0; setup=""; errf_msg=""
     : > "$RUN_DIR/section_$key.dat"
+    if grep -q '^-- os_table:' "$f"; then
+      setup=$(os_setup_sql "$f") || { setup=""; state=ERROR; msg="os_table 헤더 오류"; }
+    fi
 
-    if ! in_list "$GP_MAJOR" "$gps"; then
+    if [ "$state" = ERROR ]; then
+      :
+    elif ! in_list "$GP_MAJOR" "$gps"; then
       state=SKIP; msg="GPDB $GP_MAJOR 미지원 항목 (지원: $gps)"
+    elif [ -n "$setup" ] && [ "$OS_CHECKS_ENABLED" != true ]; then
+      state=SKIP; msg="OS 점검 비활성 (OS_CHECKS_ENABLED=false): 세그먼트 호스트에서 명령을 실행하는 항목"
     elif [ "$db" = gpcc ]; then
       gpcc_init
       case $? in
@@ -313,6 +362,14 @@ run_sections() {
         for n in $needs; do var="GPCC_HAS_$n"; [ "${!var-0}" = 1 ] || reason+="$n "; done
         [ -z "$reason" ] || { state=SKIP; msg="$GPCC_SOURCE 에 필요한 컬럼이 없음: ${reason% }"; }
       fi
+      # 헤더 "-- gpcc_table: schema.table" : GPCC DB 에 해당 테이블이 없으면 SKIP
+      if [ "$state" = OK ] && [ -n "$gtable" ]; then
+        if [[ $gtable =~ ^[a-z_]+\.[a-z_]+$ ]] && out=$(pq_gpcc -c "SELECT column_name FROM information_schema.columns WHERE table_schema = '${gtable%%.*}' AND table_name = '${gtable#*.}'" 2>/dev/null) && [ -n "$out" ]; then
+          :
+        else
+          state=SKIP; msg="GPCC DB($GPCC_DBNAME) 에 $gtable 테이블이 없거나 조회 권한이 없음"
+        fi
+      fi
     fi
 
     if [ "$state" = OK ]; then
@@ -321,22 +378,46 @@ run_sections() {
         state=ERROR; msg="치환되지 않은 placeholder 가 남아 있음"
       else
         sqlfile="$WORK/section.sql"; out="$WORK/section.out"; errf="$WORK/section.err"
-        build_section_sql_file "$name" "$columns" "$body" "$sqlfile"
+        build_section_sql_file "$name" "$columns" "$body" "$sqlfile" "$setup"
         build_psql_vars "$defaults"
         log_debug "section $name"
-        if [ "$db" = gpcc ]; then
-          pq_gpcc "${PSQL_VARS[@]}" -f "$sqlfile" >"$out" 2>"$errf"
+        if [ -n "$each_db" ] && [ "$each_db" != false ]; then
+          # DB 마다 접속해 실행하고 첫 컬럼에 DB 이름을 붙인다 (gp_toolkit, 카탈로그 등 DB 단위 정보용)
+          : > "$out"; fail=""; okdb=0
+          dbs=$(pq -c "SELECT datname FROM pg_database WHERE datallowconn AND datname NOT IN ('template0', 'template1', '$GPCC_DBNAME') ORDER BY datname" 2>"$errf")
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            while IFS= read -r db; do
+              [ -n "$db" ] || continue
+              [[ $db =~ ^[A-Za-z0-9_.$-]+$ ]] || { fail+="$db: DB 이름 형식 제외; "; continue; }
+              if pq -d "$db" "${PSQL_VARS[@]}" -f "$sqlfile" >"$out.db" 2>"$errf"; then
+                okdb=$((okdb + 1))
+                awk -v d="$db" -v US="$US" 'NF { print d US $0 }' "$out.db" >> "$out"
+              else
+                fail+="$db: $(first_line "$errf"); "
+              fi
+            done <<< "$dbs"
+            if [ "$okdb" -eq 0 ]; then rc=1; else rc=0; fi
+            [ -z "$fail" ] || errf_msg="${fail%; }"
+          fi
+          columns="dbname $columns"; headers="DB|$headers"
+          [ "$rc" -eq 0 ] || errf_msg="${fail:-$(first_line "$errf")}"
+        elif [ -n "$setup" ]; then
+          pq_os "${PSQL_VARS[@]}" -f "$sqlfile" >"$out" 2>"$errf"; rc=$?
+        elif [ "$db" = gpcc ]; then
+          pq_gpcc "${PSQL_VARS[@]}" -f "$sqlfile" >"$out" 2>"$errf"; rc=$?
         else
-          pq "${PSQL_VARS[@]}" -f "$sqlfile" >"$out" 2>"$errf"
+          pq "${PSQL_VARS[@]}" -f "$sqlfile" >"$out" 2>"$errf"; rc=$?
         fi
-        rc=$?
         if [ "$rc" -ne 0 ]; then
-          state=ERROR; msg="실행 오류: $(first_line "$errf")"
+          state=ERROR; msg="실행 오류: ${errf_msg:-$(first_line "$errf")}"
+          [ -z "$setup" ] || msg+=" (OS 점검은 외부 웹 테이블 생성 권한이 필요: superuser 또는 CREATEEXTTABLE)"
         else
+          [ -z "${errf_msg-}" ] || msg="일부 DB 실행 실패: $errf_msg"
           [ -z "$resolve" ] || resolve_section_oids "$out" "$columns" "$resolve"
           cp "$out" "$RUN_DIR/section_$key.dat"
           rows=$(grep -c . "$out")
-          [ "$rows" -gt 0 ] || msg="분석 기간 내 해당하는 데이터가 없음"
+          [ "$rows" -gt 0 ] || msg="${msg:+$msg / }분석 기간 내 해당하는 데이터가 없음"
         fi
       fi
     fi

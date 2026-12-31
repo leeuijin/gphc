@@ -33,6 +33,7 @@ set_defaults() {
   STORE_RETENTION_DAYS=0          # 0 이면 삭제하지 않음
 
   OUTPUT_DIR=./output
+  OS_CHECKS_ENABLED=true          # 세그먼트 호스트에서 읽기 전용 OS 명령(df/free/dmesg 등)을 외부 웹 테이블로 실행하는 점검 탭
   METRICS_ENABLED=true            # 지표 수집/비교/예측/권고 탭 (이력은 OUTPUT_DIR 의 이전 실행 결과)
   DISABLED_CHECKS=""
   PSQL_BIN=psql
@@ -51,7 +52,7 @@ load_conf() {
       key=${BASH_REMATCH[1]}
       val=${BASH_REMATCH[2]}
       case $key in
-        GP_*|GPCC_*|DB_*|STORE_*|OUTPUT_*|DISABLED_*|METRICS_*|TH_*|PSQL_BIN) ;;
+        GP_*|GPCC_*|DB_*|STORE_*|OUTPUT_*|DISABLED_*|METRICS_*|OS_*|TH_*|PSQL_BIN) ;;
         *) die "설정 파일에 허용되지 않은 키: $key" ;;
       esac
       if [[ $val =~ $re_dq ]]; then
@@ -76,6 +77,7 @@ validate_conf() {
   case $GP_STRICT_VERSION_CHECK in true|false) ;; *) die "GP_STRICT_VERSION_CHECK 는 true/false";; esac
   case $GPCC_ENABLED in true|false) ;; *) die "GPCC_ENABLED 는 true/false";; esac
   case $METRICS_ENABLED in true|false) ;; *) die "METRICS_ENABLED 는 true/false";; esac
+  case $OS_CHECKS_ENABLED in true|false) ;; *) die "OS_CHECKS_ENABLED 는 true/false";; esac
   case $STORE_ENABLED in true|false) ;; *) die "STORE_ENABLED 는 true/false";; esac
   [[ $STORE_SCHEMA =~ ^[a-z_][a-z0-9_]*$ ]] || die "STORE_SCHEMA 는 소문자/숫자/_ 만 허용: $STORE_SCHEMA"
   [[ $GPCC_DBNAME =~ ^[A-Za-z0-9_.-]+$ ]] || die "GPCC_DBNAME 형식 오류"
